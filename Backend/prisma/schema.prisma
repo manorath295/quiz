@@ -1,0 +1,156 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         String // "teacher" | "student"
+  createdAt    DateTime @default(now())
+
+  quizzes Quiz[]
+  student Student?
+
+  @@index([email])
+  @@index([role])
+}
+
+model Quiz {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  isPublic    Boolean  @default(false)
+  category    String?
+  tags        String[] // JSON array
+  createdAt   DateTime @default(now())
+
+  teacher   User   @relation(fields: [teacherId], references: [id])
+  teacherId String
+
+  questions Question[]
+  sessions  QuizSession[]
+
+  @@index([teacherId])
+  @@index([isPublic])
+  @@index([category])
+}
+
+model Question {
+  id        String @id @default(cuid())
+  text      String
+  type      String @default("multiple_choice") // "multiple_choice", "true_false", "multi_select", "short_answer"
+  timeLimit Int?   @default(30) // seconds
+  points    Int    @default(100)
+
+  quiz   Quiz   @relation(fields: [quizId], references: [id])
+  quizId String
+
+  options Option[]
+  answers Answer[]
+
+  @@index([quizId])
+}
+
+model Option {
+  id        String  @id @default(cuid())
+  text      String
+  isCorrect Boolean @default(false)
+
+  question   Question @relation(fields: [questionId], references: [id])
+  questionId String
+
+  answers Answer[]
+
+  @@index([questionId])
+}
+
+model QuizSession {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  status    String // "pending" | "live" | "ended", "paused"
+  startedAt DateTime?
+  endedAt   DateTime?
+
+  currentQuestionId        String?
+  currentQuestionStartTime DateTime?
+
+  quiz   Quiz   @relation(fields: [quizId], references: [id])
+  quizId String
+
+  answers Answer[]
+  teams   Team[]
+
+  @@index([code])
+  @@index([status])
+  @@index([quizId])
+}
+
+model Answer {
+  id              String   @id @default(cuid())
+  studentId       String
+  timeSpent       Int?     // seconds
+  pointsEarned    Int?     // calculated based on speed
+  isCorrect       Boolean? // cached for performance
+  textAnswer      String?  // for short answer questions
+  selectedOptions String[] // for multi-select questions (JSON array of option IDs)
+  createdAt       DateTime @default(now())
+
+  session   QuizSession @relation(fields: [sessionId], references: [id])
+  sessionId String
+
+  question   Question @relation(fields: [questionId], references: [id])
+  questionId String
+
+  option   Option? @relation(fields: [optionId], references: [id])
+  optionId String?
+
+  @@index([sessionId])
+  @@index([studentId])
+  @@index([questionId])
+}
+
+// Gamification
+model Student {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  totalPoints  Int      @default(0)
+  streak       Int      @default(0)
+  level        Int      @default(1)
+  badges       String[] // JSON array of badge IDs
+  lastActivity DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([totalPoints])
+  @@index([level])
+}
+
+model Badge {
+  id          String @id @default(cuid())
+  name        String
+  description String
+  icon        String
+  requirement String // JSON: { type: "streak", value: 5 }
+  createdAt   DateTime @default(now())
+}
+
+// Team Mode
+model Team {
+  id        String   @id @default(cuid())
+  name      String
+  sessionId String
+  members   String[] // Array of student IDs
+  score     Int      @default(0)
+
+  session QuizSession @relation(fields: [sessionId], references: [id])
+
+  @@index([sessionId])
+}
